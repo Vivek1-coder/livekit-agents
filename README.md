@@ -361,6 +361,182 @@ Runs the agent with production-ready optimizations.
 The Agents framework is under active development in a rapidly evolving field. We welcome and appreciate contributions of any kind, be it feedback, bugfixes, features, new plugins and tools, or better documentation. You can file issues under this repo, open a PR, or chat with us in LiveKit's [Slack community](https://livekit.io/join-slack).
 
 <!--BEGIN_REPO_NAV-->
+\n+## Filler-aware interruption handler (Multi-Language Support)
+
+### Overview
+A multi-language filler-aware interrupt handler that evaluates STT/transcription events and decides whether they should interrupt an agent's current speech or be ignored as filler (e.g., "uh", "umm" in English, "haan", "accha" in Hindi). The handler supports **Hindi + English** by default and is extensible to additional languages.
+
+The handler is implemented in:
+- `livekit/agents/interrupt_handler.py` - Main interrupt decision logic
+- `livekit/agents/multi_lang_filler_loader.py` - Multi-language configuration and Unicode normalization
+
+### Features
+- ✅ **Multi-language filler detection**: English + Hindi out of the box, extensible to any language
+- ✅ **Mixed-language transcripts**: Handles "umm haan" or "haan wait" seamlessly
+- ✅ **Unicode normalization**: Proper handling of Devanagari and Latin scripts
+- ✅ **Dynamic runtime updates**: Add or remove languages without restarting
+- ✅ **JSON-based configuration**: Easy language → fillers mapping
+- ✅ **Backward compatible**: Legacy single-language mode still supported
+
+### Configuration
+
+#### Default Fillers (English + Hindi)
+```python
+{
+  "english": ["uh", "umm", "hmm", "er", "ah", "uhh", "um", "mm", "hm"],
+  "hindi": ["haan", "hmm", "arey", "accha", "uhh", "mmm", "haan ji", "achha", "theek"]
+}
+```
+
+#### Environment Variables
+
+**Multi-Language Configuration (JSON format):**
+```powershell
+$env:MULTI_LANG_IGNORED_WORDS_JSON = '{"english": ["uh", "umm"], "hindi": ["haan", "accha"], "spanish": ["pues", "este"]}'
+```
+
+**Legacy Single-Language Configuration:**
+```powershell
+$env:INTERRUPT_IGNORED_WORDS = "uh,umm,hmm,haan"
+$env:INTERRUPT_CONFIDENCE_THRESHOLD = "0.65"
+```
+
+### Usage Examples
+
+#### Basic Multi-Language Usage
+```python
+from livekit.agents.interrupt_handler import InterruptHandler
+
+# Initialize with default English + Hindi support
+handler = InterruptHandler(use_multi_lang=True)
+
+# Test with Hindi filler
+handler.should_interrupt("haan", confidence=0.9, agent_speaking=True)  # False (ignored)
+
+# Test with mixed Hindi + English filler
+handler.should_interrupt("umm haan", confidence=0.9, agent_speaking=True)  # False (ignored)
+
+# Test with Hindi filler + English command
+handler.should_interrupt("haan wait", confidence=0.9, agent_speaking=True)  # True (interrupt)
+
+# Test with Hindi command
+handler.should_interrupt("rukko", confidence=0.9, agent_speaking=True)  # True (interrupt)
+```
+
+#### Custom Language Configuration
+```python
+import json
+from livekit.agents.interrupt_handler import InterruptHandler
+from livekit.agents.multi_lang_filler_loader import MultiLangFillerLoader
+
+# Define custom filler words for multiple languages
+custom_config = json.dumps({
+    "english": ["uh", "umm", "like"],
+    "hindi": ["haan", "accha", "theek"],
+    "spanish": ["este", "pues", "bueno"],
+    "french": ["euh", "ben", "alors"]
+})
+
+loader = MultiLangFillerLoader(custom_config)
+handler = InterruptHandler(use_multi_lang=True, multi_lang_loader=loader)
+
+# Now Spanish and French fillers will be recognized
+handler.should_interrupt("pues", confidence=0.9, agent_speaking=True)  # False
+handler.should_interrupt("euh ben", confidence=0.9, agent_speaking=True)  # False
+```
+
+#### Dynamic Language Updates
+```python
+handler = InterruptHandler(use_multi_lang=True)
+
+# Check currently supported languages
+print(handler.get_supported_languages())  # ['english', 'hindi']
+
+# Add a new language at runtime
+handler.add_language_fillers("german", ["äh", "ähm", "also"])
+
+# Remove a language
+handler.remove_language("hindi")
+
+print(handler.get_supported_languages())  # ['english', 'german']
+```
+
+### How It Works
+
+1. **Tokenization**: Text is tokenized with Unicode normalization support for Devanagari and other scripts
+2. **Multi-language matching**: Each token is checked against filler words from ALL supported languages
+3. **Decision logic**:
+   - If agent speaking + transcript is **filler-only** (across all languages) → **ignore**
+   - If agent speaking + transcript contains **meaningful words** → **interrupt**
+   - If agent speaking + transcript contains **command words** (e.g., "stop", "rukko") → **always interrupt**
+   - If agent silent → **always accept** (even fillers are treated as speech)
+   - If confidence < threshold while agent speaking → **ignore**
+
+### Expected Behaviors
+
+| Input | Agent State | Confidence | Result | Reason |
+|-------|------------|-----------|---------|---------|
+| `"haan"` | Speaking | 0.9 | Ignore | Hindi filler only |
+| `"umm haan"` | Speaking | 0.9 | Ignore | Mixed filler (English + Hindi) |
+| `"haan wait"` | Speaking | 0.9 | Interrupt | Contains command "wait" |
+| `"umm rukko"` | Speaking | 0.9 | Interrupt | Contains Hindi command "rukko" |
+| `"haan"` | Silent | 0.9 | Accept | Agent silent, treat as speech |
+| `"umm haan"` | Speaking | 0.3 | Ignore | Low confidence |
+| `"accha theek"` | Speaking | 0.9 | Ignore | Hindi fillers only |
+
+### Testing
+
+Run multi-language tests:
+```powershell
+python test_multi_lang_interrupt.py
+```
+
+Quick validation:
+```python
+from livekit.agents.interrupt_handler import InterruptHandler
+
+h = InterruptHandler(use_multi_lang=True)
+print(f"Supported languages: {h.get_supported_languages()}")
+print(f"Hindi filler ignored: {not h.should_interrupt('haan', 0.9, True)}")
+print(f"Mixed filler ignored: {not h.should_interrupt('umm haan', 0.9, True)}")
+print(f"Command interrupts: {h.should_interrupt('haan stop', 0.9, True)}")
+```
+
+### Environment Variables Reference
+
+| Variable | Format | Default | Description |
+|----------|--------|---------|-------------|
+| `MULTI_LANG_IGNORED_WORDS_JSON` | JSON string | See defaults | JSON mapping of language → filler words |
+| `INTERRUPT_IGNORED_WORDS` | Comma-separated | `"uh,umm,hmm,haan"` | Legacy single-language mode |
+| `INTERRUPT_CONFIDENCE_THRESHOLD` | Float (0-1) | `0.65` | Minimum confidence to accept interruptions |
+
+### Backward Compatibility
+
+The handler maintains full backward compatibility:
+```python
+# Legacy mode (single-language)
+handler = InterruptHandler(use_multi_lang=False, ignored_words=["uh", "umm"])
+
+# Or explicitly disable multi-lang via init
+handler = InterruptHandler(use_multi_lang=False)
+```
+
+### Extensibility
+
+To add more languages, simply provide them in the JSON config:
+```json
+{
+  "english": ["uh", "umm", "hmm"],
+  "hindi": ["haan", "accha", "hmm"],
+  "spanish": ["pues", "este", "bueno"],
+  "french": ["euh", "ben", "alors"],
+  "german": ["äh", "ähm", "also"],
+  "mandarin": ["嗯", "那个", "呃"]
+}
+```
+
+Unicode characters are fully supported with proper normalization.
+
 <br/><table>
 <thead><tr><th colspan="2">LiveKit Ecosystem</th></tr></thead>
 <tbody>

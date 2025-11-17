@@ -74,6 +74,7 @@ from .generation import (
     update_instructions,
 )
 from .speech_handle import SpeechHandle
+from ..interrupt_handler import InterruptHandler
 
 if TYPE_CHECKING:
     from ..llm import mcp
@@ -135,6 +136,9 @@ class AgentActivity(RecognitionHooks):
         self._speech_tasks: list[asyncio.Task[Any]] = []
 
         self._preemptive_generation: _PreemptiveGeneration | None = None
+
+        # filler-aware interruption decision helper
+        self._interrupt_handler = InterruptHandler()
 
         self._turn_detection_mode = (
             self.turn_detection if isinstance(self.turn_detection, str) else None
@@ -1343,6 +1347,33 @@ class AgentActivity(RecognitionHooks):
         ):
             self._cancel_preemptive_generation()
             # avoid interruption if the new_transcript is too short
+            return False
+
+        # consult filler-aware interrupt handler before proceeding. If the handler
+        # decides to ignore (e.g. filler-only while agent speaks), skip committing.
+        try:
+            agent_speaking = (
+                self._session.agent_state == "speaking"
+                or (self._current_speech is not None and not self._current_speech.done())
+            )
+        except Exception:
+            agent_speaking = False
+
+        try:
+            should = self._interrupt_handler.should_interrupt(
+                info.new_transcript, info.transcript_confidence, agent_speaking
+            )
+        except Exception:
+            logger.exception("interrupt_handler threw exception, defaulting to interrupt")
+            should = True
+
+        if not should:
+            # Handler chose to ignore this transcript (likely filler). Log and skip.
+            logger.info(
+                "ignored filler/interruption according to interrupt handler",
+                extra={"user_input": info.new_transcript, "confidence": info.transcript_confidence},
+            )
+            self._cancel_preemptive_generation()
             return False
 
         old_task = self._user_turn_completed_atask
