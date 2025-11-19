@@ -25,9 +25,9 @@ python -m pip install -e livekit-agents -q
 Write-Host "[4/5] Verifying installation..." -ForegroundColor Yellow
 $test = python -c "from livekit.agents.interrupt_handler import InterruptHandler; print('OK')" 2>&1
 if ($test -match "OK") {
-    Write-Host "  ✓ Installation successful!" -ForegroundColor Green
+    Write-Host "  [OK] Installation successful!" -ForegroundColor Green
 } else {
-    Write-Host "  ✗ Installation failed!" -ForegroundColor Red
+    Write-Host "  [ERROR] Installation failed!" -ForegroundColor Red
     Write-Host $test -ForegroundColor Red
     exit 1
 }
@@ -37,13 +37,13 @@ Write-Host ""
 Write-Host "================================" -ForegroundColor Cyan
 Write-Host "Test 1: Standalone Unit Tests" -ForegroundColor Cyan
 Write-Host "================================" -ForegroundColor Cyan
-python test_interrupt_standalone.py
+python tests/test_interrupt_standalone.py
 
 Write-Host ""
 Write-Host "================================" -ForegroundColor Cyan
 Write-Host "Test 2: Multi-Language Tests" -ForegroundColor Cyan
 Write-Host "================================" -ForegroundColor Cyan
-python test_multi_lang_interrupt.py
+python tests/test_multi_lang_interrupt.py
 
 Write-Host ""
 Write-Host "================================" -ForegroundColor Green
@@ -51,7 +51,7 @@ Write-Host "Setup Complete!" -ForegroundColor Green
 Write-Host "================================" -ForegroundColor Green
 Write-Host ""
 Write-Host "Next steps:" -ForegroundColor Yellow
-Write-Host "  • Interactive test: python test_filler_console.py" -ForegroundColor White
-Write-Host "  • Live agent test: python test_agent_live.py dev (requires API keys)" -ForegroundColor White
-Write-Host "  • Read docs: QUICKSTART.md, FILLER_AVOIDANCE_README.md" -ForegroundColor White
+Write-Host "  - Interactive test: python tests/test_filler_console.py" -ForegroundColor White
+Write-Host "  - Live agent test: python tests/test_agent_live.py dev (requires API keys)" -ForegroundColor White
+Write-Host "  - Read docs: FILLER_DETECTION_GUIDE.md" -ForegroundColor White
 Write-Host ""
